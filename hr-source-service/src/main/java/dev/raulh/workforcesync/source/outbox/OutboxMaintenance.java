@@ -13,8 +13,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Keeps the outbox small and visible: published rows are deleted after the retention window, and
- * the unpublished backlog is exported as a gauge (alert on it: a growing backlog means Kafka is
+ * Keeps the outbox small and visible: published rows (any row, with CDC) are deleted after the
+ * retention window, and with the polling relay the unpublished backlog is exported as a gauge (alert on it: a growing backlog means Kafka is
  * unreachable or the relay is stuck).
  */
 @Component
@@ -35,16 +35,22 @@ public class OutboxMaintenance {
         this.outbox = outbox;
         this.config = properties.outbox();
         this.clock = clock;
-        Gauge.builder("workforce_sync.outbox.pending", outbox, OutboxRepository::countByPublishedAtIsNull)
-                .description("Outbox rows not yet published to Kafka")
-                .register(meters);
+        if (config.relay() == SourceProperties.RelayMode.POLLING) {
+            // With CDC, published_at is never set, so the backlog is Debezium's replication lag instead.
+            Gauge.builder("workforce_sync.outbox.pending", outbox, OutboxRepository::countByPublishedAtIsNull)
+                    .description("Outbox rows not yet published to Kafka")
+                    .register(meters);
+        }
     }
 
     @Scheduled(cron = "${workforce-sync.outbox.retention-cron:0 30 3 * * *}")
     @Transactional
     public int purgePublished() {
         Instant cutoff = clock.instant().minus(config.retention());
-        int deleted = outbox.deletePublishedBefore(cutoff);
+        // With CDC, Debezium has read each row from the WAL long before the retention window ends.
+        int deleted = config.relay() == SourceProperties.RelayMode.CDC
+                ? outbox.deleteCreatedBefore(cutoff)
+                : outbox.deletePublishedBefore(cutoff);
         log.info("Purged {} published outbox rows older than {}", deleted, cutoff);
         return deleted;
     }

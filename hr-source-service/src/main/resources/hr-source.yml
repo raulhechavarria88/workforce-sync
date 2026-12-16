@@ -31,6 +31,7 @@ workforce-sync:
     partitions: 6
     replication-factor: 1
   outbox:
+    relay: polling   # or cdc, with Debezium (docker compose --profile cdc)
     batch-size: 200
     poll-interval: 500ms
     send-timeout: 10s

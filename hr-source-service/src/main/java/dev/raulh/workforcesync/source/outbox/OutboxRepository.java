@@ -31,4 +31,8 @@ public interface OutboxRepository extends JpaRepository<OutboxEvent, UUID> {
     @Modifying
     @Query("DELETE FROM OutboxEvent e WHERE e.publishedAt IS NOT NULL AND e.publishedAt < :cutoff")
     int deletePublishedBefore(Instant cutoff);
+
+    @Modifying
+    @Query("DELETE FROM OutboxEvent e WHERE e.createdAt < :cutoff")
+    int deleteCreatedBefore(Instant cutoff);
 }

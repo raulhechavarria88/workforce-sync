@@ -13,6 +13,7 @@ import java.util.concurrent.TimeoutException;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -32,6 +33,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * table is the production alternative, discussed in docs/adr/0002-outbox-relay.md.
  */
 @Component
+@ConditionalOnProperty(name = "workforce-sync.outbox.relay", havingValue = "polling", matchIfMissing = true)
 public class OutboxRelay {
 
     private static final Logger log = LoggerFactory.getLogger(OutboxRelay.class);
