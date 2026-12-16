@@ -2,7 +2,7 @@ package dev.raulh.workforcesync.contract;
 
 import java.time.Instant;
 
-/** Milestone 2: time punches. High volume, which is where batch sync hurts most. */
+/** A time-clock punch. Immutable once recorded, and by far the highest-volume event. */
 public record PunchRecorded(String punchId, String employeeId, Instant punchedAt, PunchType type, String deviceId)
         implements WorkforceEvent {
 
