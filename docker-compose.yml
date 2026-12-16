@@ -50,3 +50,25 @@ services:
     environment:
       BOOTSTRAP_SERVERS: kafka:29092
     depends_on: [kafka, postgres]
+
+  # Optional: docker compose --profile observability up -d, then open Grafana on :3000.
+  prometheus:
+    profiles: [observability]
+    image: prom/prometheus:v3.5.0
+    ports: ["9090:9090"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes:
+      - ./infra/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+
+  grafana:
+    profiles: [observability]
+    image: grafana/grafana:12.1.0
+    ports: ["3000:3000"]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./infra/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on: [prometheus]

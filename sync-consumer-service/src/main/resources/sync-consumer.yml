@@ -56,3 +56,6 @@ management:
   metrics:
     tags:
       application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        workforce_sync.events.applied: true   # p95 apply time on the dashboard

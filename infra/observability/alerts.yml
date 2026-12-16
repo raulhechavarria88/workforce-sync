@@ -1,0 +1,26 @@
+groups:
+  - name: workforce-sync
+    rules:
+      - alert: DeadLettersWaiting
+        expr: sum by (topic) (workforce_sync_dlt_pending) > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} dead letters on {{ $labels.topic }}"
+          description: "Fix the cause, then POST /admin/dead-letters/{{ $labels.topic }}/replay on the consumer."
+
+      - alert: OutboxBacklogGrowing
+        expr: sum(workforce_sync_outbox_pending) > 1000 and deriv(sum(workforce_sync_outbox_pending)[5m:]) > 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "Outbox backlog is {{ $value }} and still growing"
+          description: "The relay cannot reach Kafka or is stuck; downstream systems are falling behind."
+
+      - alert: ConsumerLagHigh
+        expr: max(kafka_consumer_fetch_manager_records_lag_max{application="sync-consumer-service"}) > 10000
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Consumer is {{ $value }} records behind"
+          description: "Scale the consumer up to the partition count, or check for slow database writes."
