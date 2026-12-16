@@ -7,6 +7,10 @@ spring:
     password: workforce
   flyway:
     locations: classpath:db/migration/sync-consumer
+  jackson:
+    deserialization:
+      # Tolerant reader: producers may add fields before this consumer is upgraded (ADR 4).
+      fail-on-unknown-properties: false
   kafka:
     bootstrap-servers: localhost:9092
     consumer:

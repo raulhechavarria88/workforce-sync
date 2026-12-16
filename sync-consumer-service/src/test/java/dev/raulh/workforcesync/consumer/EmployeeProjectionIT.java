@@ -66,6 +66,22 @@ class EmployeeProjectionIT extends IntegrationTestBase {
                 .containsEntry("source_version", 3L));
     }
 
+    @Test
+    void fieldsAddedByANewerProducerAreIgnoredNotRejected() {
+        String id = newEmployeeId();
+        UUID eventId = UUID.randomUUID();
+        publishRaw(dev.raulh.workforcesync.contract.Topics.EMPLOYEE, id, """
+                {"employeeId":"%s","firstName":"Ana","lastName":"Diaz","departmentCode":"OPS","jobCode":"AGT",
+                 "hireDate":"2026-03-01","preferredName":"Annie","costCenter":{"code":"CC-12"}}
+                """.formatted(id), Map.of(
+                dev.raulh.workforcesync.contract.EventHeaders.EVENT_ID, eventId.toString(),
+                dev.raulh.workforcesync.contract.EventHeaders.EVENT_TYPE, "EmployeeHired",
+                dev.raulh.workforcesync.contract.EventHeaders.AGGREGATE_VERSION, "0"));
+
+        awaitProcessed(eventId);
+        assertThat(row(id)).hasValueSatisfying(row -> assertThat(row).containsEntry("first_name", "Ana"));
+    }
+
     private static EmployeeHired hired(String id, String firstName) {
         return new EmployeeHired(id, firstName, "Diaz", "ana@example.com", "OPS", "AGT", HIRE_DATE);
     }
