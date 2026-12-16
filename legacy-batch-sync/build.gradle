@@ -1,10 +1,25 @@
-// The "before" picture: a nightly polling job that diffs the HR tables and pushes changes.
+// The "before" picture: a nightly polling job that extracts changed employees to a CSV file.
 // Kept deliberately simple so the README can compare it with the event-driven version.
 apply plugin: 'org.springframework.boot'
 
 dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-jdbc'
     runtimeOnly 'org.postgresql:postgresql'
+
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    testImplementation 'org.testcontainers:testcontainers-postgresql'
+    // Tests build the real source schema from hr-source-service's own Flyway migrations.
+    testImplementation 'org.springframework.boot:spring-boot-starter-flyway'
+    testRuntimeOnly 'org.flywaydb:flyway-database-postgresql'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+sourceSets {
+    test {
+        resources {
+            srcDir "$rootDir/hr-source-service/src/main/resources/db"
+        }
+    }
 }

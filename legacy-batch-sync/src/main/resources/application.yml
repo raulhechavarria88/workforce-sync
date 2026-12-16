@@ -5,3 +5,10 @@ spring:
     url: jdbc:postgresql://localhost:5432/hr_source
     username: workforce
     password: workforce
+  sql:
+    init:
+      mode: always
+
+legacy-sync:
+  cron: "0 0 2 * * *"
+  output-dir: build/extracts
