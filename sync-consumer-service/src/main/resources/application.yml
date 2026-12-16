@@ -1,0 +1,38 @@
+spring:
+  application:
+    name: sync-consumer-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/sync_consumer
+    username: workforce
+    password: workforce
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  kafka:
+    bootstrap-servers: localhost:9092
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      isolation-level: read_committed
+    producer:
+      # Used only to publish to the dead-letter topics.
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    listener:
+      ack-mode: record
+
+server:
+  port: 8082
+
+workforce-sync:
+  retry:
+    max-elapsed: 30s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
