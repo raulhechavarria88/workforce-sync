@@ -3,3 +3,9 @@ dependencies {
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
+
+tasks.named('test', Test) {
+    systemProperty 'contract.updateSnapshot', project.findProperty('contract.updateSnapshot') ?: 'false'
+    // The snapshot is an input: editing it must re-run the check.
+    inputs.file('src/test/resources/contract-snapshot.txt').optional()
+}
