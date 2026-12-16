@@ -1,0 +1,7 @@
+workforce-sync:
+  topics:
+    partitions: 3
+  retry:
+    initial-interval: 100ms
+    multiplier: 2.0
+    max-elapsed: 500ms
