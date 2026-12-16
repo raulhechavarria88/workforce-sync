@@ -12,9 +12,8 @@ It shows the patterns that make event-driven integration safe in practice:
 - **Before and after**: a deliberately naive polling job lives next to the event-driven version, so the
   improvement is measured, not claimed.
 
-> Status: **v0.2**. Employees, shifts and punches flow end to end with dead-letter replay and
-> retention jobs, covered by Testcontainers integration tests. The before/after benchmark and the
-> Debezium profile are next (see the roadmap).
+> Status: **v0.3**. Employees, shifts and punches flow end to end, with dead-letter replay,
+> retention jobs, a Debezium CDC option, chaos and load tests, and a measured before/after comparison.
 
 ## Architecture
 
@@ -51,12 +50,13 @@ flowchart LR
 | `events-contract` | Sealed `WorkforceEvent` interface and record types, topic names, header names. Plain Java. |
 | `hr-source-service` | Spring Boot app standing in for the HR system. REST API for employees, shifts and punches; each command writes its event to the outbox in the same transaction. Batched relay, outbox retention, backlog gauge. |
 | `sync-consumer-service` | Spring Boot app standing in for payroll or timekeeping. One exhaustive listener for all topics, dedup table plus version guard, retry with backoff, dead-letter topics, replay endpoints, dedup retention. |
+| `e2e-tests` | Runs both services side by side against shared containers: end-to-end flow, chaos drills, punch burst load test, before/after benchmark, and the Debezium CDC path. |
 | `legacy-batch-sync` | The nightly job being replaced: a watermark scan on `updated_at` that writes a CSV extract. Its tests pin down what it misses. |
 | `docs/adr` | Architecture decision records: why outbox, why a polling relay first, how idempotency works. |
 
 ## Tech stack
 
-Java 21 (records, sealed interfaces, pattern-matching `switch`) · Spring Boot 4.2 · Spring for Apache Kafka ·
+Java 21 (records, sealed interfaces, pattern-matching `switch`, virtual threads in the load test) · Spring Boot 4.2 · Spring for Apache Kafka · Debezium 3.7 ·
 Apache Kafka 4.1 (KRaft, no ZooKeeper) · PostgreSQL 17 · Flyway · Testcontainers 2 · Docker Compose · GitHub Actions
 
 ## Run it locally
@@ -80,6 +80,18 @@ curl -X POST localhost:8081/api/punches -H 'Content-Type: application/json' -d '
 Then open Kafka UI at http://localhost:8080 to watch the events arrive, and query `employee_projection`,
 `shift_projection` and `punch_record` in the `sync_consumer` database.
 
+### Optional: Debezium instead of the polling relay
+
+```bash
+docker compose --profile cdc up -d --build
+curl -X PUT localhost:8083/connectors/workforce-outbox/config \
+     -H 'Content-Type: application/json' -d @infra/debezium/outbox-connector.json
+./gradlew :hr-source-service:bootRun --args='--workforce-sync.outbox.relay=cdc'
+```
+
+Debezium streams the outbox table from the Postgres write-ahead log and routes each row to the same
+topic, key and headers the polling relay uses, so the consumer does not change ([ADR 2](docs/adr/0002-outbox-relay.md)).
+
 ### API
 
 | Service | Endpoint | Notes |
@@ -96,33 +108,67 @@ Errors use RFC 9457 problem responses: 400 invalid input, 404 unknown id, 409 st
 
 ```bash
 ./gradlew build            # unit tests, no Docker needed
-./gradlew integrationTest  # Testcontainers: real Postgres + Kafka, needs Docker
+./gradlew integrationTest  # Testcontainers: real Postgres, Kafka and Kafka Connect, needs Docker
+./gradlew :e2e-tests:integrationTest -Pload.punches=50000   # the full punch burst
 ```
 
-What the integration tests prove, against real Kafka and Postgres:
+What the integration tests prove, against real infrastructure:
 
 - Commands publish events in order, keyed by employee, with increasing aggregate versions.
 - An outbox row rolls back with its business transaction, and every committed row gets published.
 - A redelivered event is applied once; an older version arriving late never overwrites newer data.
 - Poison records go to the dead-letter topic with the failure reason, and the partition keeps flowing.
 - A record that fails until a schema fix is retried, parked, then replayed once and applied.
-- The legacy extract misses a change that is made and reverted between runs.
+- **Chaos:** a Kafka outage, a frozen database and a consumer restart mid-stream all end in the same
+  state as a clean run, with nothing lost, duplicated or dead-lettered.
+- **CDC:** with Debezium in place of the polling relay, the consumer receives identical records.
+- **Contract:** the build fails on a breaking change to any event ([ADR 4](docs/adr/0004-schema-evolution.md)).
+
+## Results
+
+Measured with the e2e tests on a 4-vCPU, 16 GB cloud VM, with Postgres, Kafka and both services on
+the same machine. Absolute numbers depend on hardware; the comparisons are the point.
+
+### Before and after: 200 employees, each moved to FIN and back (400 changes)
+
+| | Nightly polling extract | Events (outbox + Kafka) |
+|---|---|---|
+| Changes that reached downstream | 200 of 400 (final states only) | 400 of 400 |
+| Intermediate states lost | 200 | 0 |
+| Order of changes per employee | lost | kept (keyed by employee) |
+| Time from change to downstream | until the next run: up to 24 h, about 12 h on average | p50 86 ms, p95 139 ms, max 161 ms |
+
+### Punch burst: 50,000 punches from 100 employees, 32 concurrent clients
+
+| Metric | Value |
+|---|---|
+| Device retries (same punch id) | 2,500, all answered 200 with no new event |
+| API accepted all punches in | 97.9 s (510 punches/s) |
+| Downstream had all punches after | 127.9 s (391 punches/s end to end) |
+| End-to-end latency p50 / p95 / max | 2.7 s / 27.2 s / 29.9 s |
+| Lost / duplicated / dead-lettered | 0 / 0 / 0 |
+
+The p95 shows the consumer falling behind during the burst and catching up afterwards, which is the
+behavior a queue is there to give: the API never slowed down for downstream. Running one listener
+thread per partition cut the p50 for a 5,000-punch burst from 21 s to 2.3 s.
 
 ## Roadmap
 
-| Milestone | Scope | Done when |
-|---|---|---|
-| **0. Scaffold** ✅ | Modules, contract, employee outbox flow, idempotent consumer, DLT config, compose, CI | `./gradlew build` is green |
-| **1. Employee flow, proven** ✅ | Hire, update, terminate reach the projection; duplicate delivery is a no-op; out-of-order old version is ignored | Integration tests green |
-| **2. Schedules and punches** ✅ | Shift and punch commands, outbox events, consumer projections, batched relay | Integration tests green |
-| **2b. Punch burst load test** | Load generator for a shift-change burst (50k punches at 7 AM) | No loss or duplicates, throughput recorded here |
-| **3. Failure handling** ✅ | DLT replay endpoints, outbox and dedup retention jobs, poison and retry-then-replay tests, outbox backlog gauge | Integration tests green |
-| **3b. Chaos tests** | Kill the consumer mid-batch, restart Postgres, Kafka outage during relay | Same final state as a clean run |
-| **4. Before vs after** | Polling extract job ✅; benchmark sync lag, source DB load and missed changes against the event version | Results table in this README |
-| **5. Production notes** | Debezium CDC profile for the outbox, schema evolution (Avro or JSON Schema + compatibility checks), observability dashboard | ADRs 4 to 6 written |
+| Milestone | Status |
+|---|---|
+| Employee flow with outbox, idempotent consumer and dead letters | ✅ |
+| Shifts and punches | ✅ |
+| Dead-letter replay, retention jobs, backlog gauge | ✅ |
+| Chaos tests and punch burst load test | ✅ |
+| Before/after benchmark against the polling extract | ✅ |
+| Debezium CDC relay option | ✅ |
+| Schema evolution policy and contract check | ✅ |
+| Observability: Grafana dashboard for consumer lag, outbox backlog and DLT depth | next |
+| Kubernetes manifests and Helm chart | next |
 
 ## Design decisions
 
 - [ADR 1: Outbox over dual write](docs/adr/0001-outbox-over-dual-write.md)
-- [ADR 2: Polling relay first, Debezium later](docs/adr/0002-outbox-relay.md)
+- [ADR 2: Polling relay first, Debezium as an option](docs/adr/0002-outbox-relay.md)
 - [ADR 3: Idempotent consumers](docs/adr/0003-idempotent-consumers.md)
+- [ADR 4: Schema evolution and topic versioning](docs/adr/0004-schema-evolution.md)
