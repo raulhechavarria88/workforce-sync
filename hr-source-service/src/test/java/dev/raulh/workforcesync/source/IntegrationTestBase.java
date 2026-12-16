@@ -58,6 +58,11 @@ public abstract class IntegrationTestBase {
         return exchange(client().get().uri(path));
     }
 
+    /** Raw body of a GET, for non-JSON endpoints such as the Prometheus scrape. */
+    protected <T> T get(String path, Class<T> type) {
+        return client().get().uri(path).retrieve().body(type);
+    }
+
     /** All events on a topic for one key, in partition (= delivery) order. */
     protected List<Published> eventsFor(String topic, String key) {
         List<Published> events = new ArrayList<>();

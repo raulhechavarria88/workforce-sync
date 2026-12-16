@@ -57,6 +57,24 @@ class OutboxIT extends IntegrationTestBase {
     }
 
     @Test
+    void prometheusEndpointExposesOutboxAndKafkaProducerMetrics() {
+        post("/api/employees", EmployeeApiIT.hire(newId("E")));
+
+        await().atMost(TIMEOUT).untilAsserted(() -> {
+            String metrics = get("/actuator/prometheus", String.class);
+            assertThat(metrics).contains("workforce_sync_outbox_pending{application=\"hr-source-service\"")
+                    .contains("workforce_sync_outbox_published_total{application=\"hr-source-service\"")
+                    .contains("kafka_producer_record_send_total");
+        });
+    }
+
+    @Test
+    void kubernetesProbesAreUp() {
+        assertThat(get("/actuator/health/liveness", String.class)).contains("\"UP\"");
+        assertThat(get("/actuator/health/readiness", String.class)).contains("\"UP\"");
+    }
+
+    @Test
     void retentionDeletesOnlyOldPublishedRows() {
         UUID oldPublished = insertRow(Instant.now().minus(Duration.ofDays(8)));
         UUID recentPublished = insertRow(Instant.now().minus(Duration.ofDays(6)));

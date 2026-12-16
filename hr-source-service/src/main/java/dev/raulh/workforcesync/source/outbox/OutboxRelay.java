@@ -10,6 +10,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,13 +44,19 @@ public class OutboxRelay {
     private final KafkaTemplate<String, String> kafka;
     private final SourceProperties.Outbox config;
     private final TransactionTemplate transaction;
+    private final Counter publishedEvents;
+    private final Counter failedBatches;
 
     public OutboxRelay(OutboxRepository outbox, KafkaTemplate<String, String> kafka, SourceProperties properties,
-                       PlatformTransactionManager transactionManager) {
+                       PlatformTransactionManager transactionManager, MeterRegistry meters) {
         this.outbox = outbox;
         this.kafka = kafka;
         this.config = properties.outbox();
         this.transaction = new TransactionTemplate(transactionManager);
+        this.publishedEvents = Counter.builder("workforce_sync.outbox.published")
+                .description("Outbox rows confirmed by Kafka").register(meters);
+        this.failedBatches = Counter.builder("workforce_sync.outbox.failed_batches")
+                .description("Relay batches that stopped at a publish failure").register(meters);
     }
 
     private int consecutiveFailures;
@@ -72,6 +80,7 @@ public class OutboxRelay {
         if (result.complete()) {
             consecutiveFailures = 0;
         } else {
+            failedBatches.increment();
             consecutiveFailures++;
             Duration delay = backoff(consecutiveFailures, config.pollInterval(), config.maxBackoff());
             nextAttemptNanos = System.nanoTime() + delay.toNanos();
@@ -140,6 +149,7 @@ public class OutboxRelay {
                 break;
             }
         }
+        publishedEvents.increment(published);
         return new BatchResult(batch.size(), published);
     }
 
