@@ -1,0 +1,6 @@
+rootProject.name = 'workforce-sync'
+
+include 'events-contract'
+include 'hr-source-service'
+include 'sync-consumer-service'
+include 'legacy-batch-sync'

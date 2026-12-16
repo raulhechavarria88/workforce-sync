@@ -1,0 +1,36 @@
+plugins {
+    id 'org.springframework.boot' version '4.2.0' apply false
+    id 'io.spring.dependency-management' version '1.1.7' apply false
+}
+
+subprojects {
+    apply plugin: 'java'
+    apply plugin: 'io.spring.dependency-management'
+
+    group = 'dev.raulh.workforcesync'
+    version = '0.1.0-SNAPSHOT'
+
+    java {
+        toolchain { languageVersion = JavaLanguageVersion.of(21) }
+    }
+
+    repositories { mavenCentral() }
+
+    dependencyManagement {
+        imports { mavenBom org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES }
+    }
+
+    tasks.named('test', Test) {
+        // Integration tests need Docker (Testcontainers). Run them with: ./gradlew integrationTest
+        useJUnitPlatform { excludeTags 'integration' }
+    }
+
+    tasks.register('integrationTest', Test) {
+        description = 'Runs Testcontainers-backed integration tests (requires Docker).'
+        group = 'verification'
+        testClassesDirs = sourceSets.test.output.classesDirs
+        classpath = sourceSets.test.runtimeClasspath
+        useJUnitPlatform { includeTags 'integration' }
+        shouldRunAfter tasks.named('test')
+    }
+}
