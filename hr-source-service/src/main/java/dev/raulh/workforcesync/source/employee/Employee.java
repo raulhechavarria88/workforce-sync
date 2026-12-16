@@ -24,7 +24,7 @@ public class Employee {
 
     /** Optimistic lock and the aggregate version stamped on every event. */
     @Version
-    private long version;
+    private Long version;
 
     /** The legacy batch job polls on this column; the event-driven path does not need it. */
     @Column(nullable = false)
@@ -45,6 +45,7 @@ public class Employee {
     }
 
     public void update(String firstName, String lastName, String email, String departmentCode, String jobCode) {
+        requireActive();
         this.firstName = firstName;
         this.lastName = lastName;
         this.email = email;
@@ -54,11 +55,22 @@ public class Employee {
     }
 
     public void terminate(LocalDate terminationDate) {
-        if (this.terminationDate != null) {
-            throw new IllegalStateException("Employee " + employeeId + " is already terminated");
+        requireActive();
+        if (terminationDate.isBefore(hireDate)) {
+            throw new IllegalArgumentException("Termination date " + terminationDate + " is before hire date " + hireDate);
         }
         this.terminationDate = terminationDate;
         this.updatedAt = Instant.now();
+    }
+
+    public boolean isActive() {
+        return terminationDate == null;
+    }
+
+    public void requireActive() {
+        if (!isActive()) {
+            throw new IllegalStateException("Employee " + employeeId + " is terminated");
+        }
     }
 
     public String getEmployeeId() { return employeeId; }
@@ -69,5 +81,6 @@ public class Employee {
     public String getJobCode() { return jobCode; }
     public LocalDate getHireDate() { return hireDate; }
     public LocalDate getTerminationDate() { return terminationDate; }
-    public long getVersion() { return version; }
+    /** Starts at 0 once persisted and increases by one with every committed change. */
+    public long getVersion() { return version == null ? 0 : version; }
 }

@@ -1,5 +1,6 @@
 package dev.raulh.workforcesync.source.outbox;
 
+import dev.raulh.workforcesync.contract.EventTypes;
 import dev.raulh.workforcesync.contract.WorkforceEvent;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -23,7 +24,7 @@ public class OutboxWriter {
     public UUID append(WorkforceEvent event, long aggregateVersion) {
         var eventId = UUID.randomUUID();
         outbox.save(new OutboxEvent(eventId, event.topic(), event.aggregateId(), aggregateVersion,
-                event.getClass().getSimpleName(), json.writeValueAsString(event)));
+                EventTypes.nameOf(event), json.writeValueAsString(event)));
         return eventId;
     }
 }

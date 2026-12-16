@@ -1,10 +1,9 @@
 package dev.raulh.workforcesync.source.employee;
 
 import jakarta.validation.Valid;
-import java.util.NoSuchElementException;
+import java.time.LocalDate;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ProblemDetail;
-import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -24,11 +23,16 @@ public class EmployeeController {
     }
 
     public record EmployeeView(String employeeId, String firstName, String lastName, String departmentCode,
-                               String jobCode, long version) {
+                               String jobCode, LocalDate hireDate, LocalDate terminationDate, long version) {
         static EmployeeView of(Employee e) {
             return new EmployeeView(e.getEmployeeId(), e.getFirstName(), e.getLastName(), e.getDepartmentCode(),
-                    e.getJobCode(), e.getVersion());
+                    e.getJobCode(), e.getHireDate(), e.getTerminationDate(), e.getVersion());
         }
+    }
+
+    @GetMapping("/{employeeId}")
+    public EmployeeView get(@PathVariable String employeeId) {
+        return EmployeeView.of(service.get(employeeId));
     }
 
     @PostMapping
@@ -46,15 +50,5 @@ public class EmployeeController {
     public EmployeeView terminate(@PathVariable String employeeId,
                                   @Valid @RequestBody EmployeeRequests.Terminate request) {
         return EmployeeView.of(service.terminate(employeeId, request));
-    }
-
-    @ExceptionHandler(NoSuchElementException.class)
-    ProblemDetail notFound(NoSuchElementException e) {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
-    }
-
-    @ExceptionHandler(IllegalStateException.class)
-    ProblemDetail conflict(IllegalStateException e) {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
     }
 }
