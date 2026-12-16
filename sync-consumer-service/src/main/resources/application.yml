@@ -5,10 +5,6 @@ spring:
     url: jdbc:postgresql://localhost:5432/sync_consumer
     username: workforce
     password: workforce
-  jpa:
-    open-in-view: false
-    hibernate:
-      ddl-auto: validate
   kafka:
     bootstrap-servers: localhost:9092
     consumer:
@@ -28,8 +24,16 @@ server:
   port: 8082
 
 workforce-sync:
+  topics:
+    partitions: 6
+    replication-factor: 1
   retry:
+    initial-interval: 500ms
+    multiplier: 2.0
     max-elapsed: 30s
+  retention:
+    processed-events: 30d
+    cron: "0 15 3 * * *"
 
 management:
   endpoints:
