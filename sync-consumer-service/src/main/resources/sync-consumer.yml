@@ -21,6 +21,9 @@ spring:
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
     listener:
       ack-mode: record
+      # One consumer thread per partition (6 by default). Order still holds per employee: a partition
+      # is only ever owned by one thread at a time.
+      concurrency: 6
 
 server:
   port: 8082
