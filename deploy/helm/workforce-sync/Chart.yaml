@@ -3,5 +3,5 @@ name: workforce-sync
 description: HR source service (transactional outbox) and sync consumer (idempotent projections) for Kafka-based workforce sync.
 type: application
 version: 0.1.0
-appVersion: "0.3.0"
+appVersion: "0.4.0"
 keywords: [kafka, outbox, spring-boot]
