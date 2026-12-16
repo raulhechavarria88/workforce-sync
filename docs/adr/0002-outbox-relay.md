@@ -17,4 +17,8 @@ the next one immediately, so a backlog drains without waiting a poll interval pe
 - After a partial failure, rows already sent are sent again. Consumers absorb that (ADR 3).
 - With several relay instances, two can hold rows for the same employee at once, so topic order is
   only guaranteed with a single relay. The consumer's version guard keeps the projection correct either way.
-- Milestone 5 adds a Debezium profile and compares the two.
+- The CDC alternative is implemented: set `workforce-sync.outbox.relay=cdc`, start the `cdc` Compose
+  profile and register `infra/debezium/outbox-connector.json`. Debezium's outbox EventRouter maps the
+  outbox columns to the same topic, key and headers, so consumers cannot tell the two apart
+  (`CdcRelayIT` proves it). In CDC mode the outbox retention job deletes rows by age, since
+  `published_at` is never set.
