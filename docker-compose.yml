@@ -6,6 +6,8 @@ services:
       POSTGRES_USER: workforce
       POSTGRES_PASSWORD: workforce
       POSTGRES_DB: hr_source
+    # Logical WAL lets Debezium stream the outbox table (cdc profile). Harmless otherwise.
+    command: ["postgres", "-c", "wal_level=logical"]
     ports: ["5432:5432"]
     volumes:
       - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
@@ -38,3 +40,13 @@ services:
       KAFKA_CLUSTERS_0_NAME: local
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
     depends_on: [kafka]
+
+  # Optional: docker compose --profile cdc up -d, then register infra/debezium/outbox-connector.json
+  # and start hr-source-service with workforce-sync.outbox.relay=cdc.
+  connect:
+    profiles: [cdc]
+    build: ./infra/debezium
+    ports: ["8083:8083"]
+    environment:
+      BOOTSTRAP_SERVERS: kafka:29092
+    depends_on: [kafka, postgres]
