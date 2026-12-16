@@ -12,8 +12,9 @@ It shows the patterns that make event-driven integration safe in practice:
 - **Before and after**: a deliberately naive polling job lives next to the event-driven version, so the
   improvement is measured, not claimed.
 
-> Status: **v0.3**. Employees, shifts and punches flow end to end, with dead-letter replay,
-> retention jobs, a Debezium CDC option, chaos and load tests, and a measured before/after comparison.
+> Status: **v0.4**. Employees, shifts and punches flow end to end, with dead-letter replay,
+> retention jobs, a Debezium CDC option, chaos and load tests, a measured before/after comparison,
+> Prometheus metrics with a Grafana dashboard, container images and a Helm chart.
 
 ## Architecture
 
@@ -51,6 +52,7 @@ flowchart LR
 | `hr-source-service` | Spring Boot app standing in for the HR system. REST API for employees, shifts and punches; each command writes its event to the outbox in the same transaction. Batched relay, outbox retention, backlog gauge. |
 | `sync-consumer-service` | Spring Boot app standing in for payroll or timekeeping. One exhaustive listener for all topics, dedup table plus version guard, retry with backoff, dead-letter topics, replay endpoints, dedup retention. |
 | `e2e-tests` | Runs both services side by side against shared containers: end-to-end flow, chaos drills, punch burst load test, before/after benchmark, and the Debezium CDC path. |
+| `infra`, `docker`, `deploy` | Compose add-ons (Debezium, Prometheus, Grafana), the service runtime image, and the Helm chart. |
 | `legacy-batch-sync` | The nightly job being replaced: a watermark scan on `updated_at` that writes a CSV extract. Its tests pin down what it misses. |
 | `docs/adr` | Architecture decision records: why outbox, why a polling relay first, how idempotency works. |
 
@@ -91,6 +93,37 @@ curl -X PUT localhost:8083/connectors/workforce-outbox/config \
 
 Debezium streams the outbox table from the Postgres write-ahead log and routes each row to the same
 topic, key and headers the polling relay uses, so the consumer does not change ([ADR 2](docs/adr/0002-outbox-relay.md)).
+
+### Optional: metrics and dashboard
+
+```bash
+docker compose --profile observability up -d   # Prometheus on :9090, Grafana on :3000
+```
+
+Both services expose `/actuator/prometheus`. The provisioned **Workforce Sync** dashboard shows dead
+letters waiting, outbox backlog, consumer lag, events applied per second by type, p95 apply time,
+duplicates skipped, relay throughput and API traffic. Alert rules in
+[`infra/observability/alerts.yml`](infra/observability/alerts.yml) fire on dead letters, a growing
+outbox backlog and high consumer lag.
+
+### Kubernetes
+
+```bash
+./gradlew bootJar
+docker build -f docker/Dockerfile --build-arg MODULE=hr-source-service -t workforce-sync/hr-source-service .
+docker build -f docker/Dockerfile --build-arg MODULE=sync-consumer-service -t workforce-sync/sync-consumer-service .
+
+helm install workforce-sync deploy/helm/workforce-sync \
+  --set kafka.bootstrapServers=my-kafka:9092 \
+  --set source.database.existingSecret=hr-source-db \
+  --set consumer.database.existingSecret=sync-consumer-db
+```
+
+The images are layered, run as a non-root user and work with a read-only root filesystem. The chart
+sets startup, liveness and readiness probes on the actuator health groups, graceful shutdown, pod
+disruption budgets, an optional ServiceMonitor, and a consumer autoscaler capped at
+partitions ÷ listener threads, since pods beyond that would sit idle. Kafka and Postgres are expected
+to exist already. CI lints the chart and validates the rendered manifests against the Kubernetes schemas.
 
 ### API
 
@@ -163,8 +196,8 @@ thread per partition cut the p50 for a 5,000-punch burst from 21 s to 2.3 s.
 | Before/after benchmark against the polling extract | ✅ |
 | Debezium CDC relay option | ✅ |
 | Schema evolution policy and contract check | ✅ |
-| Observability: Grafana dashboard for consumer lag, outbox backlog and DLT depth | next |
-| Kubernetes manifests and Helm chart | next |
+| Prometheus metrics, Grafana dashboard and alert rules | ✅ |
+| Container images and Helm chart | ✅ |
 
 ## Design decisions
 
@@ -172,3 +205,7 @@ thread per partition cut the p50 for a 5,000-punch burst from 21 s to 2.3 s.
 - [ADR 2: Polling relay first, Debezium as an option](docs/adr/0002-outbox-relay.md)
 - [ADR 3: Idempotent consumers](docs/adr/0003-idempotent-consumers.md)
 - [ADR 4: Schema evolution and topic versioning](docs/adr/0004-schema-evolution.md)
+
+## License
+
+[MIT](LICENSE)
