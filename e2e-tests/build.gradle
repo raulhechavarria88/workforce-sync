@@ -1,0 +1,26 @@
+// Runs the real services side by side against shared containers: end-to-end flow, chaos,
+// load and before/after benchmark tests. Test-only module; nothing here ships.
+dependencies {
+    testImplementation project(':events-contract')
+    testImplementation project(':hr-source-service')
+    testImplementation project(':sync-consumer-service')
+    testImplementation project(':legacy-batch-sync')
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-jdbc'
+    testImplementation 'org.springframework:spring-web'
+    testImplementation 'tools.jackson.core:jackson-databind'
+    testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    testImplementation 'org.testcontainers:testcontainers-postgresql'
+    testImplementation 'org.testcontainers:testcontainers-kafka'
+    testRuntimeOnly 'org.postgresql:postgresql'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('integrationTest', Test) {
+    // Load and benchmark sizes can be raised from the command line, e.g. -Pload.punches=50000
+    systemProperty 'load.punches', project.findProperty('load.punches') ?: '5000'
+    systemProperty 'benchmark.employees', project.findProperty('benchmark.employees') ?: '200'
+    systemProperty 'reports.dir', layout.buildDirectory.dir('reports/e2e').get().asFile.absolutePath
+    maxHeapSize = '1g'
+}
