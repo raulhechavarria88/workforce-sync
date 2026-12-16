@@ -69,6 +69,7 @@ public final class WorkforceSyncStack {
         props.put("workforce-sync.topics.partitions", "6");
         props.put("workforce-sync.outbox.poll-interval", "100ms");
         props.put("workforce-sync.outbox.send-timeout", "3s");
+        props.put("workforce-sync.outbox.max-backoff", "5s");
         // Long enough to ride out a short database pause without dead-lettering anything.
         props.put("workforce-sync.retry.max-elapsed", "60s");
         props.put("spring.datasource.hikari.connection-timeout", "5000");
@@ -131,7 +132,9 @@ public final class WorkforceSyncStack {
     }
 
     private String jdbcUrl(String database) {
-        return "jdbc:postgresql://" + postgres.getHost() + ":" + postgres.getMappedPort(5432) + "/" + database;
+        // socketTimeout turns a frozen database into errors (which the services retry) instead of hung threads.
+        return "jdbc:postgresql://" + postgres.getHost() + ":" + postgres.getMappedPort(5432) + "/" + database
+                + "?socketTimeout=3";
     }
 
     private DataSource dataSource(String database) {
