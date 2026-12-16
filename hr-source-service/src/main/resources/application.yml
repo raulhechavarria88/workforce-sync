@@ -22,9 +22,15 @@ server:
   port: 8081
 
 workforce-sync:
+  topics:
+    partitions: 6
+    replication-factor: 1
   outbox:
-    batch-size: 100
+    batch-size: 200
     poll-interval: 500ms
+    send-timeout: 10s
+    retention: 7d
+    retention-cron: "0 30 3 * * *"
 
 management:
   endpoints:
