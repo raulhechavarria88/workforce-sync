@@ -1,0 +1,5 @@
+workforce-sync:
+  topics:
+    partitions: 3
+  outbox:
+    poll-interval: 100ms
