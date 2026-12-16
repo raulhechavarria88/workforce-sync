@@ -1,0 +1,10 @@
+Workforce Sync {{ .Chart.AppVersion }} is deploying.
+
+Source API:     kubectl port-forward svc/{{ include "workforce-sync.fullname" . }}-hr-source 8081:80
+Dead letters:   kubectl port-forward svc/{{ include "workforce-sync.fullname" . }}-sync-consumer 8082:80
+                curl localhost:8082/admin/dead-letters/workforce.employee.v1
+{{- if and (eq .Values.source.outbox.relay "polling") (gt (int .Values.source.replicaCount) 1) }}
+
+Note: {{ .Values.source.replicaCount }} source replicas each run the polling relay. Consumers stay correct,
+but strict per-employee order on the topics needs a single relay or relay: cdc.
+{{- end }}

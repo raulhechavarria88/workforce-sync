@@ -1,0 +1,46 @@
+{{- if .Values.consumer.enabled }}
+{{- $ctx := dict "root" . "component" "sync-consumer" "values" .Values.consumer "env" (list (dict "name" "SPRING_KAFKA_LISTENER_CONCURRENCY" "value" (toString .Values.consumer.listenerConcurrency))) }}
+{{ include "workforce-sync.deployment" $ctx }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "workforce-sync.fullname" . }}-sync-consumer
+  labels:
+    {{- include "workforce-sync.labels" . | nindent 4 }}
+    {{- include "workforce-sync.selector" $ctx | nindent 4 }}
+spec:
+  selector:
+    {{- include "workforce-sync.selector" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+{{- if .Values.consumer.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "workforce-sync.fullname" . }}-sync-consumer
+  labels:
+    {{- include "workforce-sync.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "workforce-sync.fullname" . }}-sync-consumer
+  minReplicas: {{ .Values.consumer.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.consumer.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.consumer.autoscaling.targetCPUUtilizationPercentage }}
+  behavior:
+    # Every scale event triggers a consumer-group rebalance; avoid flapping.
+    scaleDown:
+      stabilizationWindowSeconds: 300
+{{- end }}
+{{- end }}

@@ -1,0 +1,19 @@
+{{- if .Values.source.enabled }}
+{{- $ctx := dict "root" . "component" "hr-source" "values" .Values.source "env" (list (dict "name" "WORKFORCESYNC_OUTBOX_RELAY" "value" .Values.source.outbox.relay)) }}
+{{ include "workforce-sync.deployment" $ctx }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "workforce-sync.fullname" . }}-hr-source
+  labels:
+    {{- include "workforce-sync.labels" . | nindent 4 }}
+    {{- include "workforce-sync.selector" $ctx | nindent 4 }}
+spec:
+  selector:
+    {{- include "workforce-sync.selector" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+{{- end }}

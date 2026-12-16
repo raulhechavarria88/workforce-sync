@@ -1,0 +1,73 @@
+# Kafka and Postgres are expected to exist already (managed services or their own charts).
+kafka:
+  bootstrapServers: kafka:9092
+
+topics:
+  # Also the upper bound for consumer replicas x listener threads that can do useful work.
+  partitions: 6
+  replicationFactor: 3
+
+image:
+  registry: ghcr.io/raulhechavarria88
+  # Defaults to the chart appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+source:
+  enabled: true
+  image: workforce-sync/hr-source-service
+  # With the polling relay, every replica also runs a relay. Rows are never published twice concurrently
+  # (SKIP LOCKED), but strict per-employee order on the topic needs a single relay: use 1 replica, or
+  # relay: cdc with Debezium (see docs/adr/0002-outbox-relay.md).
+  replicaCount: 2
+  port: 8081
+  outbox:
+    relay: polling
+  database:
+    url: jdbc:postgresql://postgres:5432/hr_source
+    username: workforce
+    # Secret holding the password under passwordKey. Created from `password` when that is set instead.
+    existingSecret: ""
+    passwordKey: password
+    password: ""
+  javaOpts: ""
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 768Mi }
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+
+consumer:
+  enabled: true
+  image: workforce-sync/sync-consumer-service
+  replicaCount: 2
+  port: 8082
+  # Listener threads per pod. Replicas x concurrency above the partition count leaves threads idle.
+  listenerConcurrency: 2
+  database:
+    url: jdbc:postgresql://postgres:5432/sync_consumer
+    username: workforce
+    existingSecret: ""
+    passwordKey: password
+    password: ""
+  javaOpts: ""
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 768Mi }
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    # partitions / listenerConcurrency: more pods than that would sit idle.
+    maxReplicas: 3
+    targetCPUUtilizationPercentage: 70
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+
+# Requires the Prometheus Operator CRDs.
+serviceMonitor:
+  enabled: false
+  interval: 15s

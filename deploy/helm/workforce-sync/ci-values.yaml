@@ -1,0 +1,7 @@
+# Values used by CI to render and validate the chart.
+source:
+  database: { password: ci-only }
+consumer:
+  database: { password: ci-only }
+serviceMonitor:
+  enabled: false

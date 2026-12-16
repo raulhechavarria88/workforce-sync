@@ -1,0 +1,49 @@
+{{- range $component, $v := dict "hr-source" .Values.source "sync-consumer" .Values.consumer }}
+{{- $ctx := dict "root" $ "component" $component }}
+{{- if and $v.enabled $v.podDisruptionBudget.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "workforce-sync.fullname" $ }}-{{ $component }}
+  labels:
+    {{- include "workforce-sync.labels" $ | nindent 4 }}
+spec:
+  minAvailable: {{ $v.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "workforce-sync.selector" $ctx | nindent 6 }}
+{{- end }}
+{{- if and $v.enabled (not $v.database.existingSecret) }}
+{{- if not $v.database.password }}
+{{- fail (printf "%s: set database.existingSecret or database.password" $component) }}
+{{- end }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "workforce-sync.fullname" $ }}-{{ $component }}-db
+  labels:
+    {{- include "workforce-sync.labels" $ | nindent 4 }}
+type: Opaque
+stringData:
+  {{ $v.database.passwordKey }}: {{ $v.database.password | quote }}
+{{- end }}
+{{- if and $v.enabled $.Values.serviceMonitor.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "workforce-sync.fullname" $ }}-{{ $component }}
+  labels:
+    {{- include "workforce-sync.labels" $ | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "workforce-sync.selector" $ctx | nindent 6 }}
+  endpoints:
+    - port: http
+      path: /actuator/prometheus
+      interval: {{ $.Values.serviceMonitor.interval }}
+{{- end }}
+{{- end }}
