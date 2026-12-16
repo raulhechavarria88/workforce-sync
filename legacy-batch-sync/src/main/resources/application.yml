@@ -1,0 +1,7 @@
+spring:
+  application:
+    name: legacy-batch-sync
+  datasource:
+    url: jdbc:postgresql://localhost:5432/hr_source
+    username: workforce
+    password: workforce
