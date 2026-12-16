@@ -55,7 +55,7 @@ public final class WorkforceSyncStack {
     }
 
     /** Command-line arguments outrank each service's own YAML, unlike builder default properties. */
-    private static String[] args(Map<String, Object> props) {
+    static String[] args(Map<String, Object> props) {
         return props.entrySet().stream().map(e -> "--" + e.getKey() + "=" + e.getValue()).toArray(String[]::new);
     }
 

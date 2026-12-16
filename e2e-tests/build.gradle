@@ -22,6 +22,7 @@ tasks.named('integrationTest', Test) {
     // Load and benchmark sizes can be raised from the command line, e.g. -Pload.punches=50000
     systemProperty 'load.punches', project.findProperty('load.punches') ?: '5000'
     systemProperty 'benchmark.employees', project.findProperty('benchmark.employees') ?: '200'
+    systemProperty 'infra.dir', "$rootDir/infra"
     systemProperty 'reports.dir', layout.buildDirectory.dir('reports/e2e').get().asFile.absolutePath
     maxHeapSize = '1g'
 }
