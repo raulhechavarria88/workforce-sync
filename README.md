@@ -12,8 +12,9 @@ It shows the patterns that make event-driven integration safe in practice:
 - **Before and after**: a deliberately naive polling job lives next to the event-driven version, so the
   improvement is measured, not claimed.
 
-> Status: **scaffold (v0.1)**. The employee flow is wired end to end in code. Schedules, punches,
-> DLT replay, the legacy job and the benchmarks are planned below.
+> Status: **v0.2**. Employees, shifts and punches flow end to end with dead-letter replay and
+> retention jobs, covered by Testcontainers integration tests. The before/after benchmark and the
+> Debezium profile are next (see the roadmap).
 
 ## Architecture
 
@@ -38,7 +39,7 @@ flowchart LR
 
     K1 --> L
     L -.->|retries exhausted / poison| DLT[[workforce.employee.v1.DLT]]
-    DLT -.->|replay, Milestone 3| K1
+    DLT -.->|operator replay| K1
 
     LEGACY[legacy-batch-sync<br/>polls updated_at] -.->|the 'before'| EMP
 ```
@@ -48,9 +49,9 @@ flowchart LR
 | Module | What it is |
 |---|---|
 | `events-contract` | Sealed `WorkforceEvent` interface and record types, topic names, header names. Plain Java. |
-| `hr-source-service` | Spring Boot app standing in for the HR system. REST commands, Flyway schema, outbox writer and relay. |
-| `sync-consumer-service` | Spring Boot app standing in for a downstream system. Idempotent listener, projection, retry and DLT config. |
-| `legacy-batch-sync` | The polling job being replaced. Placeholder until Milestone 4. |
+| `hr-source-service` | Spring Boot app standing in for the HR system. REST API for employees, shifts and punches; each command writes its event to the outbox in the same transaction. Batched relay, outbox retention, backlog gauge. |
+| `sync-consumer-service` | Spring Boot app standing in for payroll or timekeeping. One exhaustive listener for all topics, dedup table plus version guard, retry with backoff, dead-letter topics, replay endpoints, dedup retention. |
+| `legacy-batch-sync` | The nightly job being replaced: a watermark scan on `updated_at` that writes a CSV extract. Its tests pin down what it misses. |
 | `docs/adr` | Architecture decision records: why outbox, why a polling relay first, how idempotency works. |
 
 ## Tech stack
@@ -68,10 +69,28 @@ docker compose up -d                      # Postgres, Kafka, Kafka UI on :8080
 curl -X POST localhost:8081/api/employees -H 'Content-Type: application/json' -d '{
   "employeeId":"E100","firstName":"Ana","lastName":"Diaz","email":"ana@example.com",
   "departmentCode":"OPS","jobCode":"AGT","hireDate":"2026-03-01"}'
+
+curl -X POST localhost:8081/api/shifts -H 'Content-Type: application/json' -d '{
+  "shiftId":"S1","employeeId":"E100","start":"2026-12-01T13:00:00Z","end":"2026-12-01T21:00:00Z","locationCode":"MIA"}'
+
+curl -X POST localhost:8081/api/punches -H 'Content-Type: application/json' -d '{
+  "punchId":"KIOSK7-000123","employeeId":"E100","punchedAt":"2026-12-01T12:58:00Z","type":"IN","deviceId":"KIOSK-7"}'
 ```
 
-Then open Kafka UI at http://localhost:8080 to watch the event arrive, and query `employee_projection`
-in the `sync_consumer` database.
+Then open Kafka UI at http://localhost:8080 to watch the events arrive, and query `employee_projection`,
+`shift_projection` and `punch_record` in the `sync_consumer` database.
+
+### API
+
+| Service | Endpoint | Notes |
+|---|---|---|
+| source :8081 | `POST /api/employees`, `GET/PUT /api/employees/{id}`, `POST /api/employees/{id}/termination` | Termination also cancels the employee's later shifts, in the same transaction |
+| source :8081 | `POST /api/shifts`, `GET/PUT /api/shifts/{id}`, `POST /api/shifts/{id}/cancellation` | Rejects overlapping shifts and shifts over 16 hours |
+| source :8081 | `POST /api/punches` | Idempotent on `punchId`: 201 when new, 200 when a device retries |
+| consumer :8082 | `GET /admin/dead-letters/{topic}` | Dead letters waiting for replay |
+| consumer :8082 | `POST /admin/dead-letters/{topic}/replay?limit=100` | Republishes dead letters to the original topic once the cause is fixed |
+
+Errors use RFC 9457 problem responses: 400 invalid input, 404 unknown id, 409 state conflict.
 
 ## Tests
 
@@ -80,15 +99,26 @@ in the `sync_consumer` database.
 ./gradlew integrationTest  # Testcontainers: real Postgres + Kafka, needs Docker
 ```
 
+What the integration tests prove, against real Kafka and Postgres:
+
+- Commands publish events in order, keyed by employee, with increasing aggregate versions.
+- An outbox row rolls back with its business transaction, and every committed row gets published.
+- A redelivered event is applied once; an older version arriving late never overwrites newer data.
+- Poison records go to the dead-letter topic with the failure reason, and the partition keeps flowing.
+- A record that fails until a schema fix is retried, parked, then replayed once and applied.
+- The legacy extract misses a change that is made and reverted between runs.
+
 ## Roadmap
 
 | Milestone | Scope | Done when |
 |---|---|---|
 | **0. Scaffold** ✅ | Modules, contract, employee outbox flow, idempotent consumer, DLT config, compose, CI | `./gradlew build` is green |
-| **1. Employee flow, proven** | End-to-end Testcontainers test: hire, update, terminate reach the projection; duplicate delivery is a no-op; out-of-order old version is ignored | Integration tests green in CI |
-| **2. Schedules and punches** | Shift and punch commands, outbox events, consumer projections; a load generator for punch bursts (shift change at 7 AM) | Punch burst of 50k events processed with no loss or duplicates |
-| **3. Failure handling** | DLT replay endpoint, outbox and dedup retention jobs, poison-message and DB-outage tests, metrics on lag and DLT depth | Chaos tests: kill consumer mid-batch, Postgres restart, bad payload |
-| **4. Before vs after** | Implement the polling batch job; benchmark sync lag, source DB load, and missed changes against the event version | Results table in this README |
+| **1. Employee flow, proven** ✅ | Hire, update, terminate reach the projection; duplicate delivery is a no-op; out-of-order old version is ignored | Integration tests green |
+| **2. Schedules and punches** ✅ | Shift and punch commands, outbox events, consumer projections, batched relay | Integration tests green |
+| **2b. Punch burst load test** | Load generator for a shift-change burst (50k punches at 7 AM) | No loss or duplicates, throughput recorded here |
+| **3. Failure handling** ✅ | DLT replay endpoints, outbox and dedup retention jobs, poison and retry-then-replay tests, outbox backlog gauge | Integration tests green |
+| **3b. Chaos tests** | Kill the consumer mid-batch, restart Postgres, Kafka outage during relay | Same final state as a clean run |
+| **4. Before vs after** | Polling extract job ✅; benchmark sync lag, source DB load and missed changes against the event version | Results table in this README |
 | **5. Production notes** | Debezium CDC profile for the outbox, schema evolution (Avro or JSON Schema + compatibility checks), observability dashboard | ADRs 4 to 6 written |
 
 ## Design decisions
