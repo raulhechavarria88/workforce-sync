@@ -1,0 +1,33 @@
+spring:
+  application:
+    name: hr-source-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/hr_source
+    username: workforce
+    password: workforce
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+
+server:
+  port: 8081
+
+workforce-sync:
+  outbox:
+    batch-size: 100
+    poll-interval: 500ms
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
