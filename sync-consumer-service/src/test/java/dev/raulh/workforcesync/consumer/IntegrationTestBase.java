@@ -31,7 +31,8 @@ import tools.jackson.databind.json.JsonMapper;
  * shared contract, keyed by employee, with the contract headers.
  */
 @Tag("integration")
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "spring.config.name=" + SyncConsumerApplication.CONFIG_NAME)
 @ActiveProfiles("test")
 @Import(TestcontainersConfig.class)
 public abstract class IntegrationTestBase {

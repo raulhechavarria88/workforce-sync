@@ -5,6 +5,8 @@ spring:
     url: jdbc:postgresql://localhost:5432/sync_consumer
     username: workforce
     password: workforce
+  flyway:
+    locations: classpath:db/migration/sync-consumer
   kafka:
     bootstrap-servers: localhost:9092
     consumer:

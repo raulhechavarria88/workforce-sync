@@ -30,7 +30,8 @@ import tools.jackson.databind.json.JsonMapper;
  * drive the real HTTP API and then read what actually landed on Kafka.
  */
 @Tag("integration")
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "spring.config.name=" + HrSourceApplication.CONFIG_NAME)
 @ActiveProfiles("test")
 @Import(TestcontainersConfig.class)
 public abstract class IntegrationTestBase {

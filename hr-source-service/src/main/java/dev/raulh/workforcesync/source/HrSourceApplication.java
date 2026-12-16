@@ -1,7 +1,7 @@
 package dev.raulh.workforcesync.source;
 
-import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
@@ -10,7 +10,17 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @EnableScheduling
 @ConfigurationPropertiesScan
 public class HrSourceApplication {
+    /**
+     * Each service reads {@code hr-source.yml} instead of {@code application.yml}, so both services can
+     * share one classpath (the end-to-end tests run them side by side in one JVM).
+     */
+    public static final String CONFIG_NAME = "hr-source";
+
     public static void main(String[] args) {
-        SpringApplication.run(HrSourceApplication.class, args);
+        application().run(args);
+    }
+
+    public static SpringApplicationBuilder application() {
+        return new SpringApplicationBuilder(HrSourceApplication.class).properties("spring.config.name=" + CONFIG_NAME);
     }
 }

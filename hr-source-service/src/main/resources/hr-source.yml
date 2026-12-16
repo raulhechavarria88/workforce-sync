@@ -5,6 +5,8 @@ spring:
     url: jdbc:postgresql://localhost:5432/hr_source
     username: workforce
     password: workforce
+  flyway:
+    locations: classpath:db/migration/hr-source
   jpa:
     open-in-view: false
     hibernate:
