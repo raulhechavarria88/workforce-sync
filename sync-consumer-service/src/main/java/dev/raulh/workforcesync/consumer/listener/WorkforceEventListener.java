@@ -13,6 +13,8 @@ import dev.raulh.workforcesync.contract.ShiftCancelled;
 import dev.raulh.workforcesync.contract.ShiftScheduled;
 import dev.raulh.workforcesync.contract.Topics;
 import dev.raulh.workforcesync.contract.WorkforceEvent;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -38,14 +40,17 @@ public class WorkforceEventListener {
     private final ShiftProjection shifts;
     private final PunchProjection punches;
     private final JsonMapper json;
+    private final MeterRegistry meters;
 
     public WorkforceEventListener(ProcessedEventStore processed, EmployeeProjection employees,
-                                  ShiftProjection shifts, PunchProjection punches, JsonMapper json) {
+                                  ShiftProjection shifts, PunchProjection punches, JsonMapper json,
+                                  MeterRegistry meters) {
         this.processed = processed;
         this.employees = employees;
         this.shifts = shifts;
         this.punches = punches;
         this.json = json;
+        this.meters = meters;
     }
 
     @KafkaListener(topics = {Topics.EMPLOYEE, Topics.SCHEDULE, Topics.PUNCH}, groupId = "sync-consumer")
@@ -56,10 +61,17 @@ public class WorkforceEventListener {
 
         if (!processed.markProcessed(meta.eventId(), CONSUMER_NAME)) {
             log.debug("Skipping duplicate event {} ({})", meta.eventId(), meta.eventType());
+            meters.counter("workforce_sync.events.duplicates", "type", meta.eventType()).increment();
             return;
         }
 
-        long version = meta.aggregateVersion();
+        Timer.Sample sample = Timer.start(meters);
+        apply(event, meta.aggregateVersion());
+        // Times the projection work; the transaction commits when this method returns.
+        sample.stop(meters.timer("workforce_sync.events.applied", "type", meta.eventType()));
+    }
+
+    private void apply(WorkforceEvent event, long version) {
         // Exhaustive over the sealed contract: a new event type does not compile until it is handled here.
         switch (event) {
             case EmployeeHired e -> employees.apply(e, version);
