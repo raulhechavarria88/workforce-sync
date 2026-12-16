@@ -13,5 +13,6 @@ public record SourceProperties(@DefaultValue Topic topics, @DefaultValue Outbox 
     public record Outbox(@DefaultValue("200") int batchSize,
                          @DefaultValue("500ms") Duration pollInterval,
                          @DefaultValue("10s") Duration sendTimeout,
+                         @DefaultValue("30s") Duration maxBackoff,
                          @DefaultValue("7d") Duration retention) {}
 }

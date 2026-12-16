@@ -31,6 +31,7 @@ workforce-sync:
     batch-size: 200
     poll-interval: 500ms
     send-timeout: 10s
+    max-backoff: 30s
     retention: 7d
     retention-cron: "0 30 3 * * *"
 

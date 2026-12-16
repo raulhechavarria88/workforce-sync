@@ -3,6 +3,7 @@ package dev.raulh.workforcesync.source.outbox;
 import dev.raulh.workforcesync.contract.EventHeaders;
 import dev.raulh.workforcesync.source.config.SourceProperties;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -48,29 +49,64 @@ public class OutboxRelay {
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
+    private int consecutiveFailures;
+    private long nextAttemptNanos = System.nanoTime();
+
     @Scheduled(fixedDelayString = "${workforce-sync.outbox.poll-interval:500ms}")
     public void scheduledPublish() {
-        int published;
-        do {
-            published = publishBatch();
-        } while (published == config.batchSize()); // drain a backlog without waiting a poll interval per batch
+        if (System.nanoTime() - nextAttemptNanos < 0) {
+            return; // backing off after a failure: resending now would only pile duplicates into the producer buffer
+        }
+        BatchResult result;
+        try {
+            do {
+                result = publishBatch();
+            } while (result.complete() && result.published() == config.batchSize()); // drain a backlog quickly
+        } catch (RuntimeException e) {
+            log.warn("Outbox relay could not read or update the outbox", e);
+            result = BatchResult.FAILED;
+        }
+
+        if (result.complete()) {
+            consecutiveFailures = 0;
+        } else {
+            consecutiveFailures++;
+            Duration delay = backoff(consecutiveFailures, config.pollInterval(), config.maxBackoff());
+            nextAttemptNanos = System.nanoTime() + delay.toNanos();
+            log.warn("Outbox relay backing off for {} after {} consecutive failed batches", delay, consecutiveFailures);
+        }
+    }
+
+    /** Doubles from the poll interval per consecutive failure, capped at {@code max}. */
+    static Duration backoff(int consecutiveFailures, Duration base, Duration max) {
+        int exponent = Math.min(Math.max(consecutiveFailures - 1, 0), 20);
+        Duration delay = base.multipliedBy(1L << exponent);
+        return delay.compareTo(max) > 0 ? max : delay;
+    }
+
+    /** How many rows a batch locked and how many of them were confirmed by Kafka. */
+    public record BatchResult(int locked, int published) {
+        static final BatchResult FAILED = new BatchResult(1, 0);
+
+        public boolean complete() {
+            return published == locked;
+        }
     }
 
     /**
      * Locks, sends and marks one batch inside one transaction, so the row locks are held until the
      * published marks commit.
      *
-     * @return how many rows were published in this batch
      */
-    public int publishBatch() {
-        Integer published = transaction.execute(status -> sendLockedBatch());
-        return published == null ? 0 : published;
+    public BatchResult publishBatch() {
+        BatchResult result = transaction.execute(status -> sendLockedBatch());
+        return result == null ? new BatchResult(0, 0) : result;
     }
 
-    private int sendLockedBatch() {
+    private BatchResult sendLockedBatch() {
         List<OutboxEvent> batch = outbox.lockNextBatch(config.batchSize());
         if (batch.isEmpty()) {
-            return 0;
+            return new BatchResult(0, 0);
         }
         List<CompletableFuture<SendResult<String, String>>> sends = new ArrayList<>(batch.size());
         for (OutboxEvent event : batch) {
@@ -96,7 +132,7 @@ public class OutboxRelay {
                 break;
             }
         }
-        return published;
+        return new BatchResult(batch.size(), published);
     }
 
     static ProducerRecord<String, String> toRecord(OutboxEvent event) {

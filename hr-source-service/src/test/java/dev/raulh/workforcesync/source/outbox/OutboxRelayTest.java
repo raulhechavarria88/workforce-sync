@@ -24,6 +24,18 @@ class OutboxRelayTest {
         assertThat(header(record, EventHeaders.AGGREGATE_VERSION)).isEqualTo("3");
     }
 
+    @Test
+    void backoffDoublesPerFailureAndIsCapped() {
+        var base = java.time.Duration.ofMillis(500);
+        var max = java.time.Duration.ofSeconds(30);
+
+        assertThat(OutboxRelay.backoff(1, base, max)).isEqualTo(java.time.Duration.ofMillis(500));
+        assertThat(OutboxRelay.backoff(2, base, max)).isEqualTo(java.time.Duration.ofSeconds(1));
+        assertThat(OutboxRelay.backoff(4, base, max)).isEqualTo(java.time.Duration.ofSeconds(4));
+        assertThat(OutboxRelay.backoff(7, base, max)).isEqualTo(max);
+        assertThat(OutboxRelay.backoff(10_000, base, max)).isEqualTo(max);
+    }
+
     private static String header(org.apache.kafka.clients.producer.ProducerRecord<String, String> r, String name) {
         return new String(r.headers().lastHeader(name).value(), StandardCharsets.UTF_8);
     }
