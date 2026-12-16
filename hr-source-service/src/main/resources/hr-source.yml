@@ -19,6 +19,9 @@ spring:
       acks: all
       properties:
         enable.idempotence: true
+        # Fail fast instead of blocking the relay thread for the 60s default when the broker is unreachable;
+        # the relay then backs off and retries.
+        max.block.ms: 5000
 
 server:
   port: 8081

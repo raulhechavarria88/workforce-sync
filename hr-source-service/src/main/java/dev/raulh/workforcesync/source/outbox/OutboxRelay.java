@@ -110,12 +110,18 @@ public class OutboxRelay {
         }
         List<CompletableFuture<SendResult<String, String>>> sends = new ArrayList<>(batch.size());
         for (OutboxEvent event : batch) {
-            sends.add(kafka.send(toRecord(event)));
+            try {
+                sends.add(kafka.send(toRecord(event)));
+            } catch (RuntimeException e) {
+                // send() itself failed (e.g. no broker metadata within max.block.ms): stop queueing more.
+                sends.add(CompletableFuture.failedFuture(e));
+                break;
+            }
         }
 
         long deadline = System.nanoTime() + config.sendTimeout().toNanos();
         int published = 0;
-        for (int i = 0; i < batch.size(); i++) {
+        for (int i = 0; i < sends.size(); i++) {
             OutboxEvent event = batch.get(i);
             try {
                 sends.get(i).get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
